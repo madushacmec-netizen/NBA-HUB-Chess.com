@@ -34,18 +34,35 @@
       <div class="boardHead">
         <div>
           <h2>Practice board</h2>
-          <div class="mini">You play White · Beginner bot plays Black</div>
+          <div class="mini">You play White · Stockfish plays Black</div>
         </div>
         <div class="turn" id="turn">YOUR MOVE</div>
       </div>
 
       <div class="boardArea">
-        <div>
-          <div class="board" id="board"></div>
+        <div class="boardColumn">
+          <div class="boardFrame">
+            <div class="evaluationBar" aria-label="Position evaluation">
+              <span id="evalFill"></span>
+            </div>
+            <div class="board" id="board"></div>
+          </div>
           <div class="movebox">
             <strong id="status">Your move. Try controlling the centre!</strong>
             <div class="moveList" id="moves">No moves yet</div>
           </div>
+          <section class="enginePanel" aria-live="polite">
+            <div class="enginePanelHead">
+              <h3>Stockfish study</h3>
+              <span id="engineScore">Eval: --</span>
+            </div>
+            <p class="mini" id="engineStatus">Loading Stockfish…</p>
+            <p id="engineLine">Play a move, ask for a hint, or analyze this position.</p>
+            <div class="engineActions">
+              <button class="btn primary" id="startAnalysis" type="button">Analyze position</button>
+              <button class="btn" id="stopAnalysis" type="button" disabled>Stop analysis</button>
+            </div>
+          </section>
         </div>
 
         <div class="boardTools">
@@ -54,10 +71,12 @@
           <button class="btn" id="hint">💡 Hint</button>
           <button class="btn" id="flip">⇅ Flip board</button>
           <button class="btn" id="soundToggle" type="button" aria-pressed="true">🔊 Sound effects: on</button>
+          <label class="mini" for="engineSkill">Stockfish strength <span id="skillValue">Beginner</span></label>
+          <input id="engineSkill" type="range" min="0" max="5" value="0">
           <div class="mini" id="coachTip">
             Coach tip: Develop your knights and bishops!
           </div>
-          <div class="mini">Bot level: Beginner<br>Engine: None</div>
+          <div class="mini">Local Stockfish 16 · no chatbot</div>
         </div>
       </div>
     </section>
@@ -145,8 +164,9 @@
 </main>
 
 <footer>
-  NBA HUB Chess Academy · No Stockfish ·
+  NBA HUB Chess Academy · Powered by Stockfish 16 ·
   <a href="https://nba-hub.xyz.lk/">Visit NBA HUB</a>
+  <span class="licenseLink">· <a href="engine/Copying.txt" target="_blank" rel="noreferrer">Stockfish GPLv3</a> · <a href="engine/Readme.md" target="_blank" rel="noreferrer">Stockfish.js source notice</a></span>
 </footer>
 
 <script src="script.js"></script>

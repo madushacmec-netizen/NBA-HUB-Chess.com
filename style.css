@@ -1,13 +1,13 @@
 
 :root {
-  --bg: #081326;
-  --panel: #101f37;
-  --line: #243956;
-  --text: #eef5ff;
-  --muted: #9db0ca;
-  --blue: #4b8dff;
-  --cyan: #42d7e8;
-  --gold: #ffca66;
+  --bg: #161512;
+  --panel: #262522;
+  --line: #3a3935;
+  --text: #e8e6e1;
+  --muted: #a7a69f;
+  --blue: #81a94b;
+  --cyan: #a4c76d;
+  --gold: #e8c66a;
 }
 
 * {
@@ -16,7 +16,7 @@
 
 body {
   margin: 0;
-  background: radial-gradient(circle at 15% 0%, #17345b, transparent 32%), var(--bg);
+  background: var(--bg);
   color: var(--text);
   font: 15px/1.5 Inter, system-ui, sans-serif;
 }
@@ -36,7 +36,7 @@ button {
   justify-content: space-between;
   padding: 0 4.5%;
   border-bottom: 1px solid var(--line);
-  background: #081326;
+  background: #1d1c19;
   position: sticky;
   top: 0;
   z-index: 5;
@@ -130,9 +130,9 @@ nav a:hover {
 }
 
 .panel {
-  background: linear-gradient(160deg, #122541, #0e1c32);
+  background: #262522;
   border: 1px solid var(--line);
-  border-radius: 18px;
+  border-radius: 8px;
   padding: 18px;
   margin-bottom: 16px;
 }
@@ -155,14 +155,44 @@ nav a:hover {
   gap: 15px;
 }
 
+.boardColumn {
+  min-width: 0;
+}
+
+.boardFrame {
+  display: grid;
+  grid-template-columns: 15px minmax(0, 1fr);
+  align-items: stretch;
+  gap: 7px;
+}
+
+.evaluationBar {
+  position: relative;
+  min-height: 100%;
+  overflow: hidden;
+  border: 1px solid #44433e;
+  border-radius: 3px;
+  background: #262522;
+}
+
+.evaluationBar span {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 50%;
+  background: #eeece6;
+  transition: height 450ms ease;
+}
+
 .board {
   width: 100%;
   aspect-ratio: 1;
   display: grid;
   grid-template-columns: repeat(8, 1fr);
   grid-template-rows: repeat(8, 1fr);
-  border: 5px solid #203854;
-  border-radius: 8px;
+  border: 4px solid #373630;
+  border-radius: 3px;
   overflow: hidden;
 }
 
@@ -234,19 +264,19 @@ nav a:hover {
 }
 
 .sq.light {
-  background: #e7e7df;
+  background: #f0d9b5;
 }
 
 .sq.dark {
-  background: #7993aa;
+  background: #779556;
 }
 
 .sq.selected {
-  box-shadow: inset 0 0 0 5px #f6d365;
+  box-shadow: inset 0 0 0 5px #f6e45a;
 }
 
 .sq.last {
-  background: #b6c96b;
+  background: #cdd26a;
 }
 
 .piece.white {
@@ -292,10 +322,10 @@ nav a:hover {
 }
 
 .btn {
-  border: 1px solid #355276;
-  background: #1a3558;
+  border: 1px solid #484740;
+  background: #383731;
   color: white;
-  border-radius: 10px;
+  border-radius: 4px;
   padding: 10px 13px;
   font-weight: 750;
 }
@@ -305,7 +335,9 @@ nav a:hover {
 }
 
 .btn.primary {
-  background: linear-gradient(110deg, #2876e8, #365bd6);
+  border-color: #709440;
+  background: #779556;
+  color: #fff;
 }
 
 .btn:disabled {
@@ -318,9 +350,56 @@ nav a:hover {
   color: var(--muted);
 }
 
+#engineSkill {
+  width: 100%;
+  accent-color: #91b65a;
+}
+
+.enginePanel {
+  margin-top: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #201f1c;
+}
+
+.enginePanelHead,
+.engineActions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.enginePanel h3 {
+  margin: 0;
+}
+
+#engineScore {
+  color: var(--cyan);
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+}
+
+#engineLine {
+  min-height: 24px;
+  margin: 8px 0 12px;
+  color: #d7d4cb;
+  font-size: 13px;
+}
+
+.engineActions {
+  justify-content: flex-start;
+  flex-wrap: wrap;
+}
+
+.engineActions .btn {
+  padding: 8px 10px;
+}
+
 .movebox {
   margin-top: 15px;
-  background: #0a172a;
+  background: #201f1c;
   border: 1px solid var(--line);
   border-radius: 12px;
   padding: 12px;
@@ -339,9 +418,9 @@ nav a:hover {
 
 .search {
   width: 100%;
-  background: #09172a;
-  border: 1px solid #2a4262;
-  border-radius: 10px;
+  background: #1d1c19;
+  border: 1px solid #484740;
+  border-radius: 4px;
   padding: 11px 13px;
   color: white;
   outline: none;
@@ -359,7 +438,7 @@ nav a:hover {
   border: 1px solid var(--line);
   border-radius: 12px;
   margin-top: 9px;
-  background: #0d1c31;
+  background: #201f1c;
 }
 
 .avatar {
@@ -390,7 +469,7 @@ nav a:hover {
   border: 1px solid var(--line);
   border-radius: 12px;
   margin-top: 9px;
-  background: #0d1c31;
+  background: #201f1c;
 }
 
 .lesson strong {
@@ -433,7 +512,7 @@ footer {
 }
 
 footer a {
-  color: #7fc8ff;
+  color: #a4c76d;
 }
 
 .hide {
@@ -449,7 +528,7 @@ footer a {
   padding: 10px;
   border: 1px solid #2d496c;
   border-radius: 14px;
-  background: #09182a;
+  background: #201f1c;
 }
 
 .coachPortrait {
@@ -561,7 +640,7 @@ footer a {
   padding: 12px;
   border: 1px solid var(--line);
   border-radius: 12px;
-  background: #0d1c31;
+  background: #201f1c;
 }
 
 .puzzleCard.solved {

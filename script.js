@@ -66,6 +66,10 @@ let puzzleMode = null;
 let puzzleIndex = 0;
 let soundEnabled = localStorage.getItem('nbaChessSound') !== 'off';
 let audioContext = null;
+let stockfishWorker = null;
+let engineReady = false;
+let engineTask = null;
+let queuedEngineTask = null;
 const today = new Date();
 const dailyLessonKey = 'nbaDailyLessonCompleted-' +
   [today.getFullYear(), String(today.getMonth() + 1).padStart(2, '0'), String(today.getDate()).padStart(2, '0')].join('-');
@@ -172,6 +176,246 @@ function playSound(kind) {
   });
 }
 
+function updateEngineControls() {
+  $('startAnalysis').disabled =
+    !engineReady || Boolean(engineTask && engineTask.type === 'play') ||
+    Boolean(queuedEngineTask);
+  $('stopAnalysis').disabled =
+    !engineTask || engineTask.type !== 'analysis';
+}
+
+function showEngineScore(task, type, value) {
+  const numeric = Number(value);
+  const whiteScore = task.turn === 'w' ? numeric : -numeric;
+  const display = type === 'mate'
+    ? 'M' + (whiteScore > 0 ? '+' : '') + whiteScore
+    : (whiteScore > 0 ? '+' : '') + (whiteScore / 100).toFixed(2);
+  const advantage = type === 'mate'
+    ? (whiteScore > 0 ? 1000 : -1000)
+    : whiteScore / 100;
+  const whiteShare = 100 / (1 + Math.exp(-advantage / 2.5));
+
+  $('engineScore').textContent = 'Eval: ' + display;
+  $('evalFill').style.height = whiteShare + '%';
+}
+
+function sanLineFromUci(fen, uciLine) {
+  const position = new Chess(fen);
+  const sans = [];
+
+  for (const token of uciLine.trim().split(/\s+/).slice(0, 5)) {
+    const match = token.match(/^([a-h][1-8])([a-h][1-8])([qrbn])?$/);
+    if (!match) break;
+
+    const move = position.move({
+      from: match[1],
+      to: match[2],
+      promotion: match[3] || 'q'
+    });
+    if (!move) break;
+    sans.push(move.san);
+  }
+
+  return sans.join(' ');
+}
+
+function startEngineTask(task) {
+  if (!engineReady || !stockfishWorker) {
+    queuedEngineTask = task;
+    return;
+  }
+
+  if (game.fen() !== task.fen) {
+    if (task.type === 'play' && game.turn() === 'b' && puzzleMode === null) {
+      task.fen = game.fen();
+    } else {
+      return;
+    }
+  }
+
+  engineTask = { ...task, turn: task.fen.split(' ')[1], cancelled: false };
+  updateEngineControls();
+  stockfishWorker.postMessage('setoption name Skill Level value ' + $('engineSkill').value);
+  stockfishWorker.postMessage('position fen ' + task.fen);
+  stockfishWorker.postMessage('go depth ' + task.depth);
+
+  $('engineStatus').textContent =
+    task.type === 'play' ? 'Stockfish is choosing a move…' : 'Analyzing…';
+  if (task.type === 'hint') {
+    $('engineLine').textContent = 'Stockfish is looking for a useful move…';
+  }
+}
+
+function requestEngine(type) {
+  const depth = type === 'play'
+    ? 7 + Number($('engineSkill').value)
+    : type === 'hint' ? 12 : 15;
+  const task = { type, fen: game.fen(), depth };
+
+  if (!stockfishWorker) {
+    queuedEngineTask = task;
+    initializeStockfish();
+    return;
+  }
+  if (!engineReady || engineTask) {
+    queuedEngineTask = task;
+    updateEngineControls();
+    if (engineTask && engineTask.type !== 'play') {
+      engineTask.cancelled = true;
+      stockfishWorker.postMessage('stop');
+    }
+    return;
+  }
+
+  startEngineTask(task);
+}
+
+function applyEngineBestMove(task, uciMove) {
+  if (!uciMove || uciMove === '(none)' || uciMove === '0000') {
+    $('engineStatus').textContent = 'No engine move is available in this position.';
+    return;
+  }
+
+  const match = uciMove.match(/^([a-h][1-8])([a-h][1-8])([qrbn])?$/);
+  if (!match) {
+    $('engineStatus').textContent = 'Stockfish returned an unreadable move.';
+    return;
+  }
+
+  const legalMove = game.moves({ verbose: true }).find(move =>
+    move.from === match[1] &&
+    move.to === match[2] &&
+    (!match[3] || move.promotion === match[3])
+  );
+  if (!legalMove) {
+    $('engineStatus').textContent = 'Stockfish move was not legal in the current position.';
+    return;
+  }
+
+  const done = game.move({
+    from: legalMove.from,
+    to: legalMove.to,
+    promotion: match[3] || 'q'
+  });
+  if (!done) {
+    $('engineStatus').textContent = 'Stockfish move could not be applied.';
+    return;
+  }
+
+  lastMove = [done.from, done.to];
+  selected = null;
+  legalTargets = [];
+  playSound(game.in_checkmate() ? 'mate' : game.in_check() ? 'check' : done.captured ? 'capture' : 'move');
+  animateMove(done.from, done.to);
+  render();
+}
+
+function handleEngineMessage(message) {
+  const line = String(message).trim();
+
+  if (line === 'uciok') {
+    stockfishWorker.postMessage('setoption name Threads value 1');
+    stockfishWorker.postMessage('setoption name Hash value 16');
+    stockfishWorker.postMessage('setoption name Skill Level value ' + $('engineSkill').value);
+    stockfishWorker.postMessage('isready');
+    return;
+  }
+
+  if (line === 'readyok') {
+    engineReady = true;
+    $('engineStatus').textContent = 'Stockfish 16 ready';
+    updateEngineControls();
+    if (queuedEngineTask) {
+      const task = queuedEngineTask;
+      queuedEngineTask = null;
+      startEngineTask(task);
+    }
+    return;
+  }
+
+  if (line.startsWith('info ') && engineTask && !engineTask.cancelled) {
+    const score = line.match(/\bscore (cp|mate) (-?\d+)/);
+    if (score) showEngineScore(engineTask, score[1], score[2]);
+
+    const pv = line.match(/\bpv (.+)$/);
+    if (pv) {
+      engineTask.pv = pv[1];
+      const san = sanLineFromUci(engineTask.fen, pv[1]);
+      if (san && engineTask.type !== 'play') {
+        $('engineLine').textContent = 'Best line: ' + san;
+      }
+    }
+    return;
+  }
+
+  if (!line.startsWith('bestmove ')) return;
+
+  const task = engineTask;
+  engineTask = null;
+  updateEngineControls();
+  if (task && task.cancelled) {
+    $('engineStatus').textContent = 'Stockfish 16 ready';
+  }
+  if (task && !task.cancelled && game.fen() === task.fen) {
+    const bestMove = line.split(/\s+/)[1];
+    if (task.type === 'play' && puzzleMode === null && game.turn() === 'b') {
+      applyEngineBestMove(task, bestMove);
+      $('engineStatus').textContent = 'Stockfish 16 ready';
+    } else if (task.type === 'hint') {
+      const san = sanLineFromUci(task.fen, bestMove);
+      $('engineLine').textContent = san
+        ? 'Stockfish suggests ' + san + '. Follow the line above to see why.'
+        : 'No hint is available in this position.';
+      $('engineStatus').textContent = 'Hint ready';
+      $('coachTip').textContent = san
+        ? 'Stockfish hint: try ' + san + '.'
+        : 'Stockfish has no legal move to suggest.';
+    } else if (task.type === 'analysis') {
+      $('engineStatus').textContent = 'Analysis complete';
+    }
+  }
+
+  if (queuedEngineTask) {
+    const nextTask = queuedEngineTask;
+    queuedEngineTask = null;
+    startEngineTask(nextTask);
+  }
+}
+
+function initializeStockfish() {
+  if (stockfishWorker || typeof Worker === 'undefined') {
+    if (typeof Worker === 'undefined') {
+      $('engineStatus').textContent = 'Web Workers are not supported by this browser.';
+    }
+    return;
+  }
+
+  try {
+    stockfishWorker = new Worker('engine/stockfish-nnue-16-single.js');
+    stockfishWorker.addEventListener('message', event => handleEngineMessage(event.data));
+    stockfishWorker.addEventListener('error', () => {
+      engineReady = false;
+      $('engineStatus').textContent = 'Stockfish failed to load. Check the engine files and reload.';
+      $('engineLine').textContent = 'The chessboard still works, but engine play and analysis are unavailable.';
+      updateEngineControls();
+    });
+    stockfishWorker.postMessage('uci');
+  } catch (error) {
+    $('engineStatus').textContent = 'Could not start Stockfish: ' + error.message;
+    $('engineLine').textContent = 'Check that you opened this page through a local web server.';
+    updateEngineControls();
+  }
+}
+
+function cancelEngineTasks() {
+  queuedEngineTask = null;
+  if (engineTask && stockfishWorker) {
+    engineTask.cancelled = true;
+    stockfishWorker.postMessage('stop');
+  }
+  updateEngineControls();
+}
+
 function render() {
   const board = $('board');
   board.innerHTML = '';
@@ -242,7 +486,7 @@ function render() {
     ? 'GAME OVER'
     : game.turn() === 'w'
       ? 'YOUR MOVE'
-      : 'BOT THINKING';
+      : 'STOCKFISH THINKING';
 
   $('status').textContent =
     game.in_checkmate()
@@ -253,13 +497,14 @@ function render() {
           ? 'Check! Your king is attacked.'
           : game.turn() === 'w'
             ? 'Your move. Check for threats!'
-            : 'Bot is thinking...';
+            : 'Stockfish is thinking...';
 
   $('moves').textContent = game.history().length
     ? game.history().join(' · ')
     : 'No moves yet';
 
   $('undo').disabled = game.history().length === 0;
+  $('hint').disabled = game.game_over() || game.turn() !== 'w';
 }
 
   function animateMove(from, to) {
@@ -389,59 +634,9 @@ function tap(square) {
   render();
 }
 
-// Simple beginner bot. It does not use Stockfish.
 function botMove() {
-  if (game.game_over() || game.turn() !== 'b') return;
-
-  const moves = game.moves({ verbose: true });
-  if (!moves.length) return;
-
-  const scored = moves.map(move => {
-    let score = Math.random() * 1.4;
-
-    if (move.captured) {
-      score += ({
-        p: 1,
-        n: 2.8,
-        b: 3,
-        r: 4.5,
-        q: 8
-      }[move.captured] || 1);
-    }
-
-    if (move.san.includes('+') || move.san.includes('#')) {
-      score += 3;
-    }
-
-    if (['d4','e4','d5','e5'].includes(move.to)) {
-      score += 0.7;
-    }
-
-    if (['c3','f3','c6','f6'].includes(move.to)) {
-      score += 0.4;
-    }
-
-    if (move.piece === 'k' && game.history().length < 16) {
-      score -= 0.5;
-    }
-
-    return { move, score };
-  }).sort((a, b) => b.score - a.score);
-
-  const chosen = scored[0].move;
-  const done = game.move(chosen);
-  playSound(
-    game.in_checkmate() ? 'mate' :
-      game.in_check() ? 'check' :
-        done.captured ? 'capture' : 'move'
-  );
-
-  lastMove = [done.from, done.to];
-  selected = null;
-  legalTargets = [];
-
-  animateMove(done.from, done.to);
-  render();
+  if (game.game_over() || game.turn() !== 'b' || puzzleMode !== null) return;
+  requestEngine('play');
 }
 
 function hint() {
@@ -451,33 +646,45 @@ function hint() {
     levy: 'Pause for three seconds! What is your opponent attacking?'
   };
 
-  let suggestion = hints[coach];
-
-  if (puzzleMode === 'active') {
-    suggestion = puzzles[puzzleIndex].hint;
+  if (puzzleMode === 'active' || puzzleMode === 'daily') {
+    const tip = puzzleMode === 'daily'
+      ? 'Try Qg7#. The white king protects the queen on g7.'
+      : puzzles[puzzleIndex].hint;
+    $('coachTip').textContent = 'Puzzle hint: ' + tip;
+    $('engineLine').textContent = tip;
+    return;
   }
 
-  if (game.turn() === 'w' && !game.game_over()) {
-    const moves = game.moves({ verbose: true });
-    const forcing = moves.find(move =>
-      move.san.includes('+') ||
-      move.san.includes('#') ||
-      move.captured
-    );
-    const safeCentre = moves.find(move =>
-      ['d4', 'e4', 'd5', 'e5'].includes(move.to)
-    );
-    const example = forcing || safeCentre || moves[0];
+  if (game.game_over() || game.turn() !== 'w') return;
 
-    if (example) {
-      suggestion += ' Try ' + example.san + '.';
-    }
-  }
-
-  $('coachTip').textContent = 'Coach tip: ' + suggestion;
+  $('engineLine').textContent = 'Stockfish will show its best line and evaluation here.';
+  $('coachTip').textContent = hints[coach] + ' Stockfish is checking the position…';
+  requestEngine('hint');
 }
 
-$('hint').onclick = hint;
+$('hint').onclick = () => {
+  playSound('ui');
+  hint();
+};
+
+$('startAnalysis').onclick = () => requestEngine('analysis');
+
+$('stopAnalysis').onclick = () => {
+  if (engineTask && engineTask.type === 'analysis' && stockfishWorker) {
+    engineTask.cancelled = true;
+    stockfishWorker.postMessage('stop');
+    $('engineStatus').textContent = 'Stopping analysis…';
+  }
+};
+
+$('engineSkill').addEventListener('input', event => {
+  const labels = ['Beginner', 'Easy', 'Casual', 'Club', 'Strong', 'Maximum'];
+  const skill = Number(event.target.value);
+  $('skillValue').textContent = labels[skill];
+  if (engineReady && stockfishWorker) {
+    stockfishWorker.postMessage('setoption name Skill Level value ' + skill);
+  }
+});
 
 $('soundToggle').onclick = () => {
   soundEnabled = !soundEnabled;
@@ -488,6 +695,7 @@ $('soundToggle').onclick = () => {
 
 $('newGame').onclick = () => {
   playSound('ui');
+  cancelEngineTasks();
   if (botTimer) {
     clearTimeout(botTimer);
     botTimer = null;
@@ -506,6 +714,7 @@ $('newGame').onclick = () => {
 $('undo').onclick = () => {
   if (game.history().length) {
     playSound('ui');
+    cancelEngineTasks();
     if (botTimer) {
       clearTimeout(botTimer);
       botTimer = null;
@@ -689,6 +898,7 @@ function updateDailyLesson() {
 
 $('startPuzzle').onclick = () => {
   playSound('ui');
+  cancelEngineTasks();
   if (botTimer) {
     clearTimeout(botTimer);
     botTimer = null;
@@ -717,6 +927,7 @@ $('startPuzzle').onclick = () => {
 
 $('startDailyLesson').onclick = () => {
   playSound('ui');
+  cancelEngineTasks();
   if (botTimer) {
     clearTimeout(botTimer);
     botTimer = null;
@@ -748,3 +959,4 @@ renderPuzzleCard();
 updateDailyLesson();
 updateSoundButton();
 render();
+initializeStockfish();
