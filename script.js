@@ -933,11 +933,6 @@ $('startDailyLesson').onclick = () => {
     botTimer = null;
   }
 
-  if (botTimer) {
-    clearTimeout(botTimer);
-    botTimer = null;
-  }
-
   puzzleMode = 'daily';
   puzzleIndex = 0;
   flipped = false;
